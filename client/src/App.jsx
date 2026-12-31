@@ -13,88 +13,48 @@ import {
   ArrowLeft,
 } from "lucide-react";
 
-const SAMPLE_REPORT = {
-  id: "ENV-104",
-  issue: {
-    title: "Login crashes with 500 error on Node 22",
-    repoUrl: "https://github.com/vanman2007-pixel/envoyr",
-    description:
-      "After clicking Sign In with valid credentials, the server throws an unhandled TypeError in the auth middleware and returns a 500 Internal Server Error.",
-    environment: "Windows 11, Node.js v22.1.0, Express 4.18",
-  },
-  analysis: {
-    category: "Authentication / Runtime",
-    severity: "High",
-    priority: "P1",
-    summary:
-      "The authentication middleware appears to fail when verifying session tokens on Node 22, likely due to a deprecated crypto or cookie parser behavior.",
-    missingDetails: [
-      "Full stack trace from the Express server logs",
-      "Steps to reproduce on a clean browser session",
-      "Exact version of jsonwebtoken / bcrypt installed",
-    ],
-    possibleCauses: [
-      "Incompatible version of bcrypt or crypto API changes in Node 22",
-      "Missing JWT_SECRET environment variable in local .env",
-      "Malformed cookie header passed by the client",
-    ],
-  },
-  mappedFiles: [
-    {
-      path: "server/core/routes/auth.js",
-      reason: "Handles POST /login and invokes token generation.",
-      confidence: "94%",
-    },
-    {
-      path: "server/core/middleware/verifyToken.js",
-      reason: "Contains token verification logic matching the 500 error keyword.",
-      confidence: "88%",
-    },
-    {
-      path: "package.json",
-      reason: "Lists Node engine requirements and auth dependency versions.",
-      confidence: "72%",
-    },
-  ],
-  research: [
-    {
-      title: "Node.js v22 Release Notes – Breaking Crypto Changes",
-      url: "https://nodejs.org/en/blog/release/v22.0.0",
-      snippet: "Updated OpenSSL defaults may reject legacy cipher/hash options.",
-    },
-    {
-      title: "Express 4.x Error Handling for Async Middleware",
-      url: "https://expressjs.com/en/guide/error-handling.html",
-      snippet: "Unhandled promise rejections require explicit next(err) forwarding.",
-    },
-  ],
-  environmentCheck: {
-    status: "Mismatch Detected",
-    reported: "Node.js v22.1.0 (Windows 11)",
-    expected: "Node.js v20.x LTS (Linux/Windows)",
-    notes: "Repo CI targets Node 20 LTS. Running on Node 22 may cause native addon issues.",
-  },
-  history: [
-    {
-      id: "ENV-089",
-      title: "Auth middleware crashes on missing JWT_SECRET",
-      similarity: "81% match",
-      resolution: "Added startup validation for .env keys in server/core/index.js.",
-    },
-    {
-      id: "ENV-052",
-      title: "bcrypt native binding error after Node upgrade",
-      similarity: "68% match",
-      resolution: "Switched to bcryptjs or rebuilt native modules on Node 20 LTS.",
-    },
-  ],
+const API = "http://localhost:5000/api/issues";
+
+const SAMPLE = {
+  title: "Login crashes on Google sign in",
+  repoUrl: "https://github.com/vanman2007-pixel/envoyr",
+  description: "The app crashes after clicking Sign in with Google.",
 };
+
+const STATUS_TEXT = {
+  unavailable: "This module is not connected yet.",
+  failed: "This check failed. See the server log.",
+};
+
+function Note({ part, empty }) {
+  const text = part?.status === "ok" ? empty : STATUS_TEXT[part?.status] || "No result.";
+  return text ? <p className="text-sm text-slate-500">{text}</p> : null;
+}
+
+function Simulated({ show }) {
+  return show ? (
+    <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800">Simulated</span>
+  ) : null;
+}
+
+async function request(url, method, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.errors?.join(", ") || data.error || "Request failed");
+  return data;
+}
 
 export default function App() {
   const [view, setView] = useState("form"); // "form" | "loading" | "error" | "report"
   const [errorMsg, setErrorMsg] = useState("");
   const [solution, setSolution] = useState("");
   const [savedSolution, setSavedSolution] = useState(null);
+  const [result, setResult] = useState(null);
+  const [saveError, setSaveError] = useState("");
 
   const [form, setForm] = useState({
     title: "",
@@ -105,38 +65,52 @@ export default function App() {
     dependencies: "Express 4.18",
   });
 
-  const handleSubmit = (e, simulateError = false) => {
+  const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     setView("loading");
     setErrorMsg("");
-
-    setTimeout(() => {
-      if (simulateError) {
-        setErrorMsg("Could not reach the analysis backend. Please check the server or retry.");
-        setView("error");
-      } else {
-        setView("report");
-      }
-    }, 1200);
+    setSolution("");
+    setSavedSolution(null);
+    setSaveError("");
+    try {
+      const version = form.runtime.match(/\d+(\.\d+)*/)?.[0];
+      const data = await request(API, "POST", {
+        title: form.title,
+        description: form.description,
+        repoUrl: form.repoUrl,
+        environment: { os: form.os, node: version || form.runtime, dependencies: form.dependencies },
+      });
+      setResult(data);
+      setView("report");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof TypeError ? "Could not reach the backend. Check that the server is running." : err.message
+      );
+      setView("error");
+    }
   };
 
-  const handleFillSample = () => {
-    setForm({
-      title: SAMPLE_REPORT.issue.title,
-      description: SAMPLE_REPORT.issue.description,
-      repoUrl: SAMPLE_REPORT.issue.repoUrl,
-      os: "Windows 11",
-      runtime: "Node.js v22.1.0",
-      dependencies: "Express 4.18",
-    });
-  };
+  const handleFillSample = () => setForm({ ...form, ...SAMPLE });
 
-  const handleSaveSolution = (e) => {
+  const handleSaveSolution = async (e) => {
     e.preventDefault();
     if (!solution.trim()) return;
-    setSavedSolution(solution.trim());
-    setSolution("");
+    setSaveError("");
+    try {
+      const data = await request(`${API}/${result._id}/resolve`, "PATCH", { solution: solution.trim() });
+      setSavedSolution(data.solution);
+      setSolution("");
+    } catch (err) {
+      setSaveError(err.message);
+    }
   };
+
+  const report = result?.report || {};
+  const ai = report.analysis?.data;
+  const files = report.code?.data?.files || [];
+  const links = report.research?.data?.links || [];
+  const mismatches = report.environment?.data?.mismatches || [];
+  const past = report.history?.data || [];
 
   return (
     <div className="min-h-screen bg-stone-50 text-slate-900">
@@ -184,7 +158,7 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="mb-1 block text-sm font-medium text-slate-700">
                   Bug Title
@@ -192,7 +166,7 @@ export default function App() {
                 <input
                   required
                   type="text"
-                  placeholder="e.g. Login crashes with 500 error on Node 22"
+                  placeholder="e.g. Login crashes on Google sign in"
                   value={form.title}
                   onChange={(e) => setForm({ ...form, title: e.target.value })}
                   className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
@@ -264,13 +238,6 @@ export default function App() {
                 >
                   Investigate Issue
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleSubmit(null, true)}
-                  className="rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-stone-100"
-                >
-                  Test Error State
-                </button>
               </div>
             </form>
           </div>
@@ -295,7 +262,7 @@ export default function App() {
             <p className="mt-1 text-sm text-red-700">{errorMsg}</p>
             <div className="mt-5 flex justify-center gap-3">
               <button
-                onClick={() => handleSubmit(null, false)}
+                onClick={() => handleSubmit()}
                 className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
               >
                 Retry Investigation
@@ -311,20 +278,20 @@ export default function App() {
         )}
 
         {/* 4. REPORT SCREEN */}
-        {view === "report" && (
+        {view === "report" && result && (
           <div className="space-y-6">
             {/* Top Banner */}
             <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-xs font-medium">
                   <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">
-                    {SAMPLE_REPORT.id}
+                    ID {result._id.slice(-6)}
                   </span>
                   <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-800">
-                    Severity: {SAMPLE_REPORT.analysis.severity}
+                    Severity: {ai?.severity || "unknown"}
                   </span>
                   <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">
-                    {SAMPLE_REPORT.analysis.category}
+                    {ai?.category || "Uncategorised"}
                   </span>
                 </div>
                 <span className="text-xs text-slate-500">
@@ -332,10 +299,10 @@ export default function App() {
                 </span>
               </div>
               <h2 className="mt-3 text-2xl font-semibold">
-                {form.title || SAMPLE_REPORT.issue.title}
+                {result.title}
               </h2>
               <p className="mt-2 text-sm text-slate-600">
-                {form.description || SAMPLE_REPORT.issue.description}
+                {result.description}
               </p>
             </div>
 
@@ -344,14 +311,15 @@ export default function App() {
               <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
                 <div className="mb-3 flex items-center gap-2 font-semibold">
                   <Sparkles className="h-4 w-4 text-slate-700" />
-                  AI Analysis (Nebius)
+                  AI Analysis (Nebius) <Simulated show={ai && ai.simulated !== false} />
                 </div>
-                <p className="text-sm text-slate-700">{SAMPLE_REPORT.analysis.summary}</p>
+                <Note part={report.analysis} />
+                <p className="text-sm text-slate-700">{ai?.summary}</p>
                 <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Possible Causes
                 </h3>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
-                  {SAMPLE_REPORT.analysis.possibleCauses.map((cause, i) => (
+                  {(ai?.possibleCauses || []).map((cause, i) => (
                     <li key={i}>{cause}</li>
                   ))}
                 </ul>
@@ -364,7 +332,7 @@ export default function App() {
                   Missing Details to Check
                 </div>
                 <ul className="space-y-2 text-sm text-slate-700">
-                  {SAMPLE_REPORT.analysis.missingDetails.map((item, i) => (
+                  {(ai?.missingInfo || []).map((item, i) => (
                     <li key={i} className="flex items-start gap-2 rounded-lg bg-stone-50 p-2.5">
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                       <span>{item}</span>
@@ -380,12 +348,12 @@ export default function App() {
                   Mapped Repository Files
                 </div>
                 <div className="space-y-3">
-                  {SAMPLE_REPORT.mappedFiles.map((file, i) => (
-                    <div key={i} className="rounded-lg border border-stone-200 p-3">
-                      <div className="flex items-center justify-between gap-2">
+                  <Note part={report.code} empty={files.length ? "" : "No matching files found."} />
+                  {files.map((file) => (
+                    <div key={file.path} className="rounded-lg border border-stone-200 p-3">
+                      <a href={file.url} target="_blank" rel="noreferrer">
                         <code className="text-xs font-semibold text-slate-900">{file.path}</code>
-                        <span className="text-xs text-emerald-700">{file.confidence}</span>
-                      </div>
+                      </a>
                       <p className="mt-1 text-xs text-slate-600">{file.reason}</p>
                     </div>
                   ))}
@@ -396,32 +364,25 @@ export default function App() {
               <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
                 <div className="mb-3 flex items-center gap-2 font-semibold">
                   <Server className="h-4 w-4 text-slate-700" />
-                  Environment Check
+                  Environment Check <Simulated show={report.environment?.data?.simulated} />
                 </div>
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
-                  <p className="font-medium text-amber-900">
-                    {SAMPLE_REPORT.environmentCheck.status}
+                <Note part={report.environment} empty={mismatches.length ? "" : "No mismatches found."} />
+                {mismatches.map((m) => (
+                  <p key={m.field} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                    <strong>{m.field}:</strong> reported {m.reported}, expected {m.expected}
                   </p>
-                  <p className="mt-2 text-xs text-amber-800">
-                    <strong>Reported:</strong> {SAMPLE_REPORT.environmentCheck.reported}
-                  </p>
-                  <p className="mt-1 text-xs text-amber-800">
-                    <strong>Expected:</strong> {SAMPLE_REPORT.environmentCheck.expected}
-                  </p>
-                  <p className="mt-2 text-xs text-slate-700">
-                    {SAMPLE_REPORT.environmentCheck.notes}
-                  </p>
-                </div>
+                ))}
               </section>
 
               {/* Research Links */}
               <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
                 <div className="mb-3 flex items-center gap-2 font-semibold">
                   <Search className="h-4 w-4 text-slate-700" />
-                  Research & Documentation (Tavily)
+                  Research & Documentation (Tavily) <Simulated show={report.research?.data?.simulated} />
                 </div>
                 <div className="space-y-3">
-                  {SAMPLE_REPORT.research.map((doc, i) => (
+                  <Note part={report.research} empty={links.length ? "" : "No links found."} />
+                  {links.map((doc, i) => (
                     <a
                       key={i}
                       href={doc.url}
@@ -446,16 +407,17 @@ export default function App() {
                   Similar Past Issues
                 </div>
                 <div className="space-y-3">
-                  {SAMPLE_REPORT.history.map((item, i) => (
-                    <div key={i} className="rounded-lg border border-stone-200 p-3">
+                  <Note part={report.history} empty={past.length ? "" : "No similar issues yet."} />
+                  {past.map((item) => (
+                    <div key={item.id} className="rounded-lg border border-stone-200 p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900">
-                          {item.id}: {item.title}
+                        <span className="text-xs font-semibold text-slate-900">{item.title}</span>
+                        <span className="text-xs text-slate-500">
+                          {item.possibleDuplicate ? "Possible duplicate" : "Similar"} ({Math.round(item.score * 100)}% word overlap)
                         </span>
-                        <span className="text-xs text-slate-500">{item.similarity}</span>
                       </div>
                       <p className="mt-1 text-xs text-slate-600">
-                        <strong>Fix:</strong> {item.resolution}
+                        <strong>Fix:</strong> {item.solution || "Not recorded yet"}
                       </p>
                     </div>
                   ))}
@@ -463,12 +425,15 @@ export default function App() {
               </section>
             </div>
 
+            <p className="text-xs text-slate-500">{report.note}</p>
+
             {/* Resolve & Remember */}
             <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
               <div className="mb-3 flex items-center gap-2 font-semibold">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 Record Solution (Resolve & Remember)
               </div>
+              {saveError && <p className="mb-2 text-sm text-red-700">{saveError}</p>}
               {savedSolution ? (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
                   <strong>Saved to memory:</strong> {savedSolution}
