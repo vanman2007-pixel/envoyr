@@ -394,7 +394,7 @@ export default function App() {
                         <span>{doc.title}</span>
                         <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       </div>
-                      <p className="mt-1 text-xs text-slate-600">{doc.snippet}</p>
+                      <p className="mt-1 text-xs text-slate-600 line-clamp-3">{doc.snippet}</p>
                     </a>
                   ))}
                 </div>
