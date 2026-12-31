@@ -30,10 +30,10 @@ async function analyzeIssue(issue) {
   const match = CATEGORIES.find(([, pattern]) => pattern.test(text));
   const category = match ? match[0] : "Functional";
 
-  let severity = "Low";
-  if (category === "Security" || /data loss|crash|production down/i.test(text)) severity = "Critical";
-  else if (/cannot|can't|fail|error|broken/i.test(text)) severity = "High";
-  else if (/slow|wrong|incorrect/i.test(text)) severity = "Medium";
+  let severity = "low";
+  if (category === "Security" || /data loss|crash|production down/i.test(text)) severity = "high";
+  else if (/cannot|can't|fail|error|broken/i.test(text)) severity = "high";
+  else if (/slow|wrong|incorrect/i.test(text)) severity = "medium";
 
   const env = issue.reportedEnv || {};
   const missingInfo = [];
@@ -43,6 +43,7 @@ async function analyzeIssue(issue) {
   if (!/steps|reproduce|when i/i.test(text)) missingInfo.push("Reproduction steps");
 
   return {
+    simulated: true,
     category,
     severity,
     summary: issue.title || text.slice(0, 100),
