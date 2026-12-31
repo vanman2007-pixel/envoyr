@@ -51,4 +51,4 @@ async function analyzeIssue(issue) {
   };
 }
 
-module.exports = { analyzeIssue };
+export { analyzeIssue };

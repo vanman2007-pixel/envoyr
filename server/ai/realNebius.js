@@ -3,4 +3,4 @@ async function analyzeIssue() {
   throw new Error("Real Nebius is not configured yet");
 }
 
-module.exports = { analyzeIssue };
+export { analyzeIssue };

@@ -1,4 +1,4 @@
-const { analyzeIssue } = require(".");
+import { analyzeBug } from "./index.js";
 
 const bugs = [
   { title: "Login API fails", description: "Cannot sign in, MongoDB connection error" },
@@ -7,5 +7,5 @@ const bugs = [
 ];
 
 (async () => {
-  for (const bug of bugs) console.log(bug.title, await analyzeIssue(bug));
+  for (const bug of bugs) console.log(bug.title, await analyzeBug(bug));
 })();
